@@ -1267,6 +1267,16 @@ function countParagraphs(node, scale) {
   return count;
 }
 
+// Use the browser's actual line boxes. A shape that already fits on one line
+// must not be rewrapped or resized when opened in PowerPoint.
+function rangeFitsOnOneLine(range) {
+  const rects = Array.from(range.getClientRects?.() ?? []).filter(rect => rect.width && rect.height);
+  if (!rects.length) return false;
+  const top = Math.max(...rects.map(rect => rect.top));
+  const bottom = Math.min(...rects.map(rect => rect.bottom));
+  return bottom > top;
+}
+
 function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, computedStyle, globalOptions = {}) {
   // 1. Text Node Handling
   if (node.nodeType === 3) {
@@ -1281,9 +1291,9 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
     const range = document.createRange();
     range.selectNode(node);
     const rect = range.getBoundingClientRect();
-    range.detach();
-
     const style = window.getComputedStyle(parent);
+    const singleLine = style.writingMode === 'horizontal-tb' && rangeFitsOnOneLine(range);
+    range.detach();
     const widthPx = rect.width;
     const heightPx = rect.height;
     const unrotatedW = widthPx * PX_TO_INCH * config.scale;
@@ -1323,8 +1333,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
             w: unrotatedW,
             h: unrotatedH,
             margin: 0,
-            autoFit: true,
-            wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
+            autoFit: !singleLine,
+            wrap: !singleLine && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
           },
         },
       ],
@@ -2115,7 +2125,10 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
         padding[3] * 72 // left
       );
 
-      textPayload = { text: textParts, align, valign, margin };
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const singleLine = !rotation && !writingModeVert && rangeFitsOnOneLine(range);
+      textPayload = { text: textParts, align, valign, margin, singleLine };
     }
   }
 
@@ -2223,8 +2236,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
           ...(flipH && { flipH: true }),
           ...(flipV && { flipV: true }),
           margin: textPayload.margin,
-          wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-          autoFit: true,
+          wrap: !textPayload.singleLine && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+          autoFit: !textPayload.singleLine,
           vert: writingModeVert,
           ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
         },
@@ -2325,8 +2338,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
           align: textPayload.align,
           valign: textPayload.valign,
           margin: textPayload.margin,
-          wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-          autoFit: true,
+          wrap: !textPayload.singleLine && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+          autoFit: !textPayload.singleLine,
           vert: writingModeVert,
           ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
         };
