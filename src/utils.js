@@ -100,7 +100,7 @@ export function extractTableData(node, scale) {
       // CSS Padding px -> PPTX Margin pt
       const padding = getPadding(style, scale);
       // getPadding returns [top, right, bottom, left] in inches relative to scale
-      // PptxGenJS expects points (pt) for margin: [t, r, b, l]
+      // Pass point values to the adapter for PptxGenJS's cell-margin API.
       const margin = createTableCellMargin(
         padding[0] * 72 + vSpacePt / 2, // top
         padding[1] * 72 + hSpacePt / 2, // right
@@ -578,21 +578,18 @@ export function createShapeMargin(top, right, bottom, left) {
 }
 
 /**
- * Creates PPTX table cell margin array in points.
- *
- * NOTE: Upstream PptxGenJS consumes table cell margins as
- * [marT, marR, marB, marL] (top, right, bottom, left in points or inches).
- * This helper accepts standard CSS box-model order (top, right, bottom, left)
- * and normalizes it to PptxGenJS's expected internal array order.
+ * Adapts point margins to PptxGenJS's table-cell API. The serializer
+ * interprets all sides as inches when the first value is below 1.
  *
  * @param {number} top - Top margin in points
  * @param {number} right - Right margin in points
  * @param {number} bottom - Bottom margin in points
  * @param {number} left - Left margin in points
- * @returns {[number, number, number, number]} Normalized margin array [top, right, bottom, left]
+ * @returns {[number, number, number, number]} Margins in the serializer's expected unit.
  */
 export function createTableCellMargin(top, right, bottom, left) {
-  return [top, right, bottom, left];
+  const points = [top, right, bottom, left];
+  return top >= 1 ? points : points.map((value) => value / 72);
 }
 
 export function getSoftEdges(filterStr, scale) {
