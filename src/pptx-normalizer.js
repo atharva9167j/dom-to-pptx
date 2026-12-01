@@ -120,7 +120,7 @@ export async function normalizePptxZip(zip, options = {}) {
         mutated = true;
       }
 
-      if (restoreCharSpacing(doc)) {
+      if (restoreTextSpacing(doc)) {
         mutated = true;
       }
 
@@ -254,26 +254,22 @@ function cleanParagraphProperties(doc) {
   return mutated;
 }
 
-function restoreCharSpacing(doc) {
+function restoreTextSpacing(doc) {
   let mutated = false;
-  const elements = Array.from(doc.getElementsByTagName('*'));
-  const typefaceElements = elements.filter(
-    (n) => n.hasAttribute('typeface') && n.getAttribute('typeface').includes('__spc_')
-  );
-
-  for (const el of typefaceElements) {
+  for (const el of Array.from(doc.getElementsByTagName('*'))) {
     const typeface = el.getAttribute('typeface');
-    const parts = typeface.split('__spc_');
-    el.setAttribute('typeface', parts[0]);
+    if (!typeface || (!typeface.includes('__kern_') && !typeface.includes('__spc_'))) continue;
+    const match = typeface.match(/^(.*?)(?:__kern_(0|400000))?(?:__spc_(-?\d+))?$/);
+    if (!match) continue;
+    const [, family, kern, spacing] = match;
+    if (kern === undefined && spacing === undefined) continue;
+    el.setAttribute('typeface', family);
     mutated = true;
 
-    // Find the parent rPr or defRPr or endParaRPr to set 'spc'
-    let parent = el.parentNode;
-    if (parent && (parent.localName === 'rPr' || parent.localName === 'defRPr' || parent.localName === 'endParaRPr')) {
-      const spcVal = parts[1];
-      if (parent.getAttribute('spc') !== spcVal) {
-        parent.setAttribute('spc', spcVal);
-      }
+    const parent = el.parentNode;
+    if (parent && ['rPr', 'defRPr', 'endParaRPr'].includes(parent.localName)) {
+      if (kern !== undefined) parent.setAttribute('kern', kern);
+      if (spacing !== undefined) parent.setAttribute('spc', spacing);
     }
   }
   return mutated;

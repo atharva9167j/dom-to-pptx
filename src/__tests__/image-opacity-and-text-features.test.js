@@ -79,6 +79,42 @@ describe('Image Opacity & Modern Text Features', () => {
     }
   });
 
+  it('exports explicit CSS kerning independently of letter spacing', async () => {
+    const container = document.createElement('div');
+    container.style.cssText = 'position:relative;width:960px;height:540px';
+    container.innerHTML = [
+      '<p style="font:24px Arial;font-kerning:none;letter-spacing:2px">Unkerned</p>',
+      '<p style="font:24px Arial;font-kerning:normal">Kerned</p>',
+      '<p style="font:24px Arial;font-kerning:auto">Automatic</p>',
+    ].join('');
+    container.getBoundingClientRect = () => rect({ left: 0, top: 0, width: 960, height: 540 });
+    for (const [index, paragraph] of Array.from(container.children).entries()) {
+      paragraph.getBoundingClientRect = () => rect({ left: 0, top: index * 32, width: 960, height: 32 });
+    }
+    document.body.appendChild(container);
+    try {
+      const blob = await exportToPptx(container, { autoEmbedFonts: false, skipDownload: true });
+      const zip = await JSZip.loadAsync(blob);
+      const xml = await zip.file('ppt/slides/slide1.xml').async('text');
+      const doc = new DOMParser().parseFromString(xml, 'text/xml');
+      const properties = Object.fromEntries(
+        Array.from(doc.getElementsByTagName('a:r'), (run) => [
+          run.getElementsByTagName('a:t')[0].textContent,
+          run.getElementsByTagName('a:rPr')[0],
+        ])
+      );
+      expect(properties.Unkerned.getAttribute('kern')).toBe('400000');
+      expect(properties.Unkerned.getAttribute('spc')).toBe('150');
+      expect(properties.Kerned.getAttribute('kern')).toBe('0');
+      expect(properties.Automatic.hasAttribute('kern')).toBe(false);
+      for (const property of Object.values(properties)) {
+        expect(property.getElementsByTagName('a:latin')[0].getAttribute('typeface')).toBe('Arial');
+      }
+    } finally {
+      container.remove();
+    }
+  });
+
   it('supports strikethrough for text-decoration: line-through and <del> tags', () => {
     // 1. CSS text-decoration: line-through
     const style = {
