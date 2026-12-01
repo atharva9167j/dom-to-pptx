@@ -100,10 +100,10 @@ const PLATFORM_BROWSERS = {
  * @param {object} puppeteer - The imported puppeteer module
  * @returns {Promise<{ executablePath: string, product: 'chrome' | 'firefox' }>}
  */
-async function ensureBrowser(puppeteer) {
+export async function ensureBrowser(puppeteer) {
   // 1. Puppeteer's bundled Chrome
   try {
-    const p = puppeteer.executablePath();
+    const p = await puppeteer.executablePath();
     if (p && fs.existsSync(p)) {
       return { executablePath: p, product: 'chrome' };
     }

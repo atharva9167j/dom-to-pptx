@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - **Complete TrueType Font Embedding**: Wrapped single `.ttf` font subsets directly with `ttf2eot` in `src/font-utils.js` instead of rebuilding via `Font.create`, preserving OpenType tables used for shaping and kerning (#79).
 - **Zero-Top Table Cell Padding**: Fixed table cell margin normalization in `src/utils.js` so `padding-top: 0` is preserved rather than falling back to default cell margins (#80).
 - **Browser-Measured Line & Soft Break Preservation**: Prevented PowerPoint/LibreOffice from rewrapping browser-measured single-line text and preserved multi-line browser wraps in editable text using native `<a:br/>` soft breaks (#81).
+- **Puppeteer 25+ Bundled Browser Detection**: Awaited `puppeteer.executablePath()` inside `ensureBrowser()` in `src/node-exporter.js`, fixing an issue where Puppeteer 25.x returning a `Promise` caused `fs.existsSync(p)` to fail and fall back to the user's system Chrome.
 
 ## [2.1.2] - 2026-09-14
 

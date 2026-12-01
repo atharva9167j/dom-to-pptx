@@ -10,9 +10,12 @@
 // PPTX that PowerPoint renders in a fallback system font. Enabling the
 // flag by default prevents that failure mode.
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { getLaunchArgs, exportHtmlToPptx } from '../node-exporter.js';
+import { getLaunchArgs, exportHtmlToPptx, ensureBrowser } from '../node-exporter.js';
 
 describe('getLaunchArgs', () => {
   it('enables --allow-file-access-from-files for Chrome/Chromium/Edge', () => {
@@ -145,7 +148,37 @@ describe('getLaunchArgs', () => {
     });
 
     const zip = await JSZip.loadAsync(buffer);
-    const mediaFiles = Object.keys(zip.files).filter(k => k.startsWith('ppt/media/'));
+    const mediaFiles = Object.keys(zip.files).filter((k) => k.startsWith('ppt/media/'));
     expect(mediaFiles.length).toBeGreaterThanOrEqual(2);
   }, 40000);
+});
+
+describe('ensureBrowser', () => {
+  it('awaits puppeteer.executablePath() when it returns a Promise (Puppeteer 25+)', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dom-to-pptx-browser-'));
+    const fakeExe = path.join(tmpDir, 'chrome');
+    fs.writeFileSync(fakeExe, '');
+    try {
+      const result = await ensureBrowser({
+        executablePath: () => Promise.resolve(fakeExe),
+      });
+      expect(result).toEqual({ executablePath: fakeExe, product: 'chrome' });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports synchronous puppeteer.executablePath() return values', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dom-to-pptx-browser-'));
+    const fakeExe = path.join(tmpDir, 'chrome');
+    fs.writeFileSync(fakeExe, '');
+    try {
+      const result = await ensureBrowser({
+        executablePath: () => fakeExe,
+      });
+      expect(result).toEqual({ executablePath: fakeExe, product: 'chrome' });
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
