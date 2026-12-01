@@ -1,6 +1,6 @@
 # dom-to-pptx
 
-**The High-Fidelity HTML to PowerPoint Converter (v2.1.2)**
+**The High-Fidelity HTML to PowerPoint Converter (v2.1.3)**
 
 [![npm version](https://img.shields.io/npm/v/dom-to-pptx.svg?style=flat-square)](https://www.npmjs.com/package/dom-to-pptx)
 [![npm downloads](https://img.shields.io/npm/dm/dom-to-pptx.svg?style=flat-square)](https://www.npmjs.com/package/dom-to-pptx)
@@ -30,6 +30,9 @@ Most HTML-to-PPTX libraries fail when faced with modern web design. They break o
 
 ## 🎬 What's New in v2.1
 
+- **PPTX Template & Master Inheritance (v2.1.3)**: Export slides onto an existing `.pptx` template via `options.template`, `options.defaultBaseLayout`, `{ element, baseLayout }`, `getTemplateLayouts()`, or CLI `--template` / `--base-layout`, with full embedded-font merging.
+- **Presentation Language & Rich Typography (v2.1.3)**: Added `options.lang` / `--lang` for spell-check, `-webkit-text-stroke` text outlines, strikethrough/superscript/subscript, CSS `font-kerning`, complete `.ttf` OpenType table preservation, and browser-measured line / native `<a:br/>` soft-break preservation.
+- **Image Opacity, CSS Filters & CLI Stability (v2.1.3)**: Native `<a:alphaModFix>` transparency, Canvas `filter` support, zero-top table cell padding preservation, and Puppeteer 25+ bundled browser detection (`await puppeteer.executablePath()`).
 - **Resilient Font Auto-Detection (v2.1.2)**: Relative stylesheet paths resolve reliably across headless and jsdom test environments, and cross-origin fallback scanning recursively parses `@import` stylesheet chains.
 - **Dedicated Margin Normalization (v2.1.2)**: `createShapeMargin` and `createTableCellMargin` constructors insulate shape and table insets from upstream PptxGenJS array ordering discrepancies.
 - **Memoized Text Container Engine (v2.1.2)**: Per-export `WeakMap` memoization prevents quadratic style recalculation on deep DOM trees.

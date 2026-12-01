@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [2.1.3] - 2026-12-02
+
 ### Added
 
 - **PPTX Template Support**: Export slides directly into an existing `.pptx` template file so slides inherit genuine PowerPoint slide master and layout backgrounds (logos, footers, brand themes) without taking rasterized screenshots. Adds `options.template`, `options.defaultBaseLayout`, `{ element, baseLayout }` target descriptors, and `getTemplateLayouts()` introspection helper (#67).
