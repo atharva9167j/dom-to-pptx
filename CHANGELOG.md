@@ -22,6 +22,10 @@ All notable changes to this project will be documented in this file.
 - **Overflow Clipping & Native Picture Outlines**: Images extending outside `overflow: hidden` containers are cropped via `<a:srcRect>` when unrotated, and `<img>` borders export as native, editable `<a:ln>` picture outlines inside `<p:pic><p:spPr>`.
 - **Unified Inline Code Text Flow**: Semantic text containers (`<p>`, `<h1>`-`<h6>`, `<li>`, `<blockquote>`) containing inline `<code>`, `<kbd>`, or `<mark>` elements now preserve unified inline text flow with syntax highlight fills rather than splitting into disconnected shapes.
 - **Image Wrapper Background Preservation**: Ensured solid background colors on wrapper elements whose child `<img>` fills them are preserved in the PPTX output rather than dropped, preventing white backdrop bleed when the image has alpha transparency (#76).
+- **CSS Font Kerning**: Preserved CSS `font-kerning` (`normal` enables pair kerning via `kern="1200"`, `none` disables it via `kern="0"`) on editable PowerPoint text runs (#78).
+- **Complete TrueType Font Embedding**: Wrapped single `.ttf` font subsets directly with `ttf2eot` in `src/font-utils.js` instead of rebuilding via `Font.create`, preserving OpenType tables used for shaping and kerning (#79).
+- **Zero-Top Table Cell Padding**: Fixed table cell margin normalization in `src/utils.js` so `padding-top: 0` is preserved rather than falling back to default cell margins (#80).
+- **Browser-Measured Line & Soft Break Preservation**: Prevented PowerPoint/LibreOffice from rewrapping browser-measured single-line text and preserved multi-line browser wraps in editable text using native `<a:br/>` soft breaks (#81).
 
 ## [2.1.2] - 2026-09-14
 

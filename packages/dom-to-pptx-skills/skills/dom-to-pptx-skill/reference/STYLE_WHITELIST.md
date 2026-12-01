@@ -81,6 +81,7 @@ The validator in [VALIDATION.md](VALIDATION.md) enforces this list.
 | `font-style: italic` | ✅ |  |
 | `line-height` (unitless or px) | ✅ |  |
 | `letter-spacing` | ✅ | Maps to PPTX `charSpacing` (v1.1.6+). |
+| `font-kerning: normal / none` | ✅ | Controls native PowerPoint pair kerning (`kern="1200"` / `kern="0"`). |
 | `-webkit-text-stroke: <width> <color>` | ✅ | Maps to native PowerPoint text outline (`<a:ln>`). Translucent colors export opaque. |
 | `text-transform: uppercase / lowercase / capitalize` | ✅ | Supported in v1.1.6+. |
 | `text-align: left / right / center / justify` | ✅ |  |
