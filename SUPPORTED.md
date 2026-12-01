@@ -29,6 +29,7 @@ Note: The library measures computed layout from the browser (getBoundingClientRe
 - text-align, vertical-align, text-transform
 - white-space (`normal`/`nowrap` collapse whitespace; `pre`/`pre-wrap`/`pre-line` preserve author line breaks, and `pre`/`pre-wrap` also preserve indentation/spaces)
 - font-family, font-size, font-weight, font-style, line-height
+- font-kerning (`normal` enables pair kerning and `none` disables it in editable PowerPoint text)
 - animations & transitions (20+ entrance/exit animations like `fade-in`, `zoom-in`, `fly-in`, `wipe-in`; 70+ slide transitions; custom delays, durations, trigger sequencing, and character/paragraph reveals)
 
 ## Common utility/Tailwind-like classes (recognized by visual result)

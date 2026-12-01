@@ -657,10 +657,15 @@ export function getTextStyle(style, scale, includeMargins = true, inheritedOpaci
   const strokeWidth = parseFloat(style.webkitTextStrokeWidth);
   const strokeColor = strokeWidth > 0 ? parseColor(style.webkitTextStrokeColor, style) : null;
 
+  const fontFace = style.fontFamily.split(',')[0].replace(/['"]/g, '');
+  // PptxGenJS has no per-run kerning option. Carry explicit CSS values
+  // through the existing typeface normalization that restores letter spacing.
+  const kerning = style.fontKerning === 'none' ? '__kern_400000' : style.fontKerning === 'normal' ? '__kern_0' : '';
+
   return {
     color: colorObj.hex || '000000',
     ...(transparency > 0 && { transparency }),
-    fontFace: style.fontFamily.split(',')[0].replace(/['"]/g, ''),
+    fontFace: fontFace + kerning,
     fontSize: fontSizePx * 0.75 * scale,
     bold: parseInt(style.fontWeight) >= 600,
     italic: style.fontStyle === 'italic',
