@@ -4,6 +4,8 @@ on:
   schedule:
     # Run every Monday at 00:00 UTC
     - cron: '0 0 * * 1'
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -35,5 +37,5 @@ jobs:
             git commit -m "chore: update npm download trend chart [skip ci]"
             git push
           else
-            console.log "No changes in download trend chart."
+            echo "No changes in download trend chart."
           fi
