@@ -1,5 +1,5 @@
 // src/font-utils.js
-import { Font, woff2 } from 'fonteditor-core';
+import { Font, ttf2eot, woff2 } from 'fonteditor-core';
 import pako from 'pako';
 import { woff2WasmBase64 } from './woff2-wasm-base64.js';
 
@@ -26,6 +26,12 @@ export async function fontToEot(typeOrSubsets, fontBufferOrWasmUrl, wasmUrl) {
 
   if (subsets.length === 0) {
     throw new Error('No font buffers provided to convert.');
+  }
+
+  // A complete TrueType font can be wrapped directly. Rebuilding it here
+  // can drop OpenType tables used for shaping and positioning.
+  if (subsets.length === 1 && subsets[0].type === 'ttf') {
+    return ttf2eot(subsets[0].buffer);
   }
 
   const hasWoff2 = subsets.some((s) => s.type === 'woff2');
