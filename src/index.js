@@ -38,6 +38,7 @@ import {
   detectVariantSlotCollisions,
   extractTableData,
   collectTextParts,
+  measureTextFragments,
 } from './utils.js';
 import { getProcessedImage } from './image-processor.js';
 import { parseAnimation } from './animations/css-parser.js';
@@ -1281,9 +1282,12 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
     const range = document.createRange();
     range.selectNode(node);
     const rect = range.getBoundingClientRect();
-    range.detach();
-
     const style = window.getComputedStyle(parent);
+    const fragments =
+      style.writingMode === 'horizontal-tb' && ['normal', 'nowrap'].includes(style.whiteSpace || 'normal')
+        ? measureTextFragments(node, 0, node.length)
+        : [];
+    range.detach();
     const widthPx = rect.width;
     const heightPx = rect.height;
     const unrotatedW = widthPx * PX_TO_INCH * config.scale;
@@ -1302,29 +1306,29 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
       }
     }
 
+    const textParts =
+      fragments.length > 1
+        ? fragments.map((fragment, index) => ({
+            text: node.data.slice(fragment.start, fragment.end).replace(/\s+/g, ' '),
+            options: index ? { ...textOpts, softBreakBefore: true } : textOpts,
+          }))
+        : [{ text: textContent, options: textOpts }];
+    const preserveLines = !!fragments[0]?.rect;
     return {
       items: [
         {
           type: 'text',
           zIndex: effectiveZIndex.concat([0, -1]),
           domOrder,
-          textParts: [
-            {
-              text: textContent,
-              options: textOpts,
-            },
-          ],
-          // Honor CSS white-space: a `nowrap`/`pre` element must not re-wrap in
-          // the exported slide (otherwise a single line measured in the browser
-          // can wrap in PowerPoint/LibreOffice due to font-metric differences).
+          textParts,
           options: {
             x,
             y,
             w: unrotatedW,
             h: unrotatedH,
             margin: 0,
-            autoFit: true,
-            wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
+            autoFit: !preserveLines,
+            wrap: !preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
           },
         },
       ],
@@ -2070,7 +2074,9 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
   const isText = isTextContainerCached(node, globalOptions._textContainerCache);
 
   if (isText) {
-    const textParts = collectTextParts(node, style, config.scale, null, true, inheritedOpacity);
+    const lineFlow =
+      !rotation && !writingModeVert && ['normal', 'nowrap'].includes(style.whiteSpace || 'normal') ? {} : null;
+    const textParts = collectTextParts(node, style, config.scale, null, true, inheritedOpacity, lineFlow);
 
     if (textParts.length > 0) {
       let align = style.textAlign || 'left';
@@ -2115,7 +2121,7 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
         padding[3] * 72 // left
       );
 
-      textPayload = { text: textParts, align, valign, margin };
+      textPayload = { text: textParts, align, valign, margin, preserveLines: !!lineFlow?.rect };
     }
   }
 
@@ -2223,8 +2229,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
           ...(flipH && { flipH: true }),
           ...(flipV && { flipV: true }),
           margin: textPayload.margin,
-          wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-          autoFit: true,
+          wrap: !textPayload.preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+          autoFit: !textPayload.preserveLines,
           vert: writingModeVert,
           ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
         },
@@ -2325,8 +2331,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
           align: textPayload.align,
           valign: textPayload.valign,
           margin: textPayload.margin,
-          wrap: !(style.whiteSpace === 'nowrap' || style.whiteSpace === 'pre'),
-          autoFit: true,
+          wrap: !textPayload.preserveLines && style.whiteSpace !== 'nowrap' && style.whiteSpace !== 'pre',
+          autoFit: !textPayload.preserveLines,
           vert: writingModeVert,
           ...(writingModeVert && { textDirection: mapVertToTextDirection(writingModeVert) }),
         };

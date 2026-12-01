@@ -1706,13 +1706,53 @@ export function splitPreformattedText(value, whiteSpace, options = {}) {
   return lines.map((line, i) => ({ text: transform(line), breakLine: i < lines.length - 1 }));
 }
 
+// Read the browser's rendered lines without changing the DOM. Most text
+// nodes have one fragment. Only wrapped nodes need a per-character walk.
+export function measureTextFragments(node, start, end) {
+  const range = document.createRange();
+  range.setStart(node, start);
+  range.setEnd(node, end);
+  const rects = Array.from(range.getClientRects?.() ?? []).filter((rect) => rect.width > 0);
+  if (rects.length < 2 || rects.every((rect) => Math.abs(rect.top - rects[0].top) < 0.5)) {
+    return [{ start, end, rect: rects[0] }];
+  }
+
+  const fragments = [];
+  let lineStart = start;
+  let lineRect;
+  let offset = start;
+  range.setStart(node, start);
+  for (const character of node.data.slice(start, end)) {
+    range.setStart(node, offset);
+    range.setEnd(node, offset + character.length);
+    const rect = range.getBoundingClientRect();
+    if (rect.width > 0) {
+      if (lineRect && Math.abs(rect.top - lineRect.top) >= 0.5) {
+        fragments.push({ start: lineStart, end: offset, rect: lineRect });
+        lineStart = offset;
+      }
+      lineRect = rect;
+    }
+    offset += character.length;
+  }
+  fragments.push({ start: lineStart, end, rect: lineRect });
+  return fragments;
+}
+
+function startsAnotherTextLine(previous, next) {
+  if (!previous || !next) return false;
+  const overlap = Math.min(previous.bottom, next.bottom) - Math.max(previous.top, next.top);
+  return overlap < Math.min(previous.height, next.height) / 2;
+}
+
 export function collectTextParts(
   node,
   parentStyle,
   scale,
   activeHyperlink = null,
   isRoot = true,
-  inheritedOpacity = 1
+  inheritedOpacity = 1,
+  lineFlow = null
 ) {
   const parts = [];
   let hyperlink = activeHyperlink;
@@ -1805,11 +1845,9 @@ export function collectTextParts(
       // Text (white-space: normal / nowrap — collapse runs of whitespace)
       let val = child.nodeValue.replace(/[\n\r\t]+/g, ' ').replace(/\s{2,}/g, ' ');
 
-      if (index === 0) val = val.trimStart();
-      if (trimNextLeading) {
-        val = val.trimStart();
-        trimNextLeading = false;
-      }
+      const trimLeading = index === 0 || trimNextLeading;
+      if (trimLeading) val = val.trimStart();
+      trimNextLeading = false;
       if (index === node.childNodes.length - 1) val = val.trimEnd();
 
       if (val) {
@@ -1849,10 +1887,31 @@ export function collectTextParts(
           }
         }
 
-        parts.push({
-          text: val,
-          options: textOpts,
-        });
+        const fragments = lineFlow ? measureTextFragments(child, 0, child.length) : [];
+        if (fragments.length === 0 || (fragments.length === 1 && !fragments[0].rect)) {
+          parts.push({ text: val, options: textOpts });
+          return;
+        }
+        for (let fragmentIndex = 0; fragmentIndex < fragments.length; fragmentIndex++) {
+          const fragment = fragments[fragmentIndex];
+          let text =
+            fragments.length === 1
+              ? val
+              : child.data
+                  .slice(fragment.start, fragment.end)
+                  .replace(/[\n\r\t]+/g, ' ')
+                  .replace(/\s{2,}/g, ' ');
+          if (fragments.length > 1) {
+            if (fragmentIndex === 0 && trimLeading) text = text.trimStart();
+            if (fragmentIndex === fragments.length - 1 && index === node.childNodes.length - 1) text = text.trimEnd();
+            if (transform === 'uppercase') text = text.toUpperCase();
+            else if (transform === 'lowercase') text = text.toLowerCase();
+            else if (transform === 'capitalize') text = text.replace(/\b\w/g, (c) => c.toUpperCase());
+          }
+          const softBreak = fragmentIndex > 0 || startsAnotherTextLine(lineFlow.rect, fragment.rect);
+          if (text) parts.push({ text, options: softBreak ? { ...textOpts, softBreakBefore: true } : textOpts });
+          if (fragment.rect) lineFlow.rect = fragment.rect;
+        }
       }
     } else if (child.nodeType === 1) {
       if ((child?.tagName || '').toLowerCase() === 'br') {
@@ -1863,6 +1922,7 @@ export function collectTextParts(
           }
         }
         parts.push({ text: '', options: { breakLine: true } });
+        if (lineFlow) lineFlow.rect = null;
         trimNextLeading = true;
       } else {
         const isBlock = ['div', 'p', 'li'].includes((child?.tagName || '').toLowerCase());
@@ -1870,7 +1930,8 @@ export function collectTextParts(
           parts.push({ text: '', options: { breakLine: true } });
         }
 
-        const childParts = collectTextParts(child, parentStyle, scale, hyperlink, false, inheritedOpacity);
+        if (isBlock && lineFlow) lineFlow.rect = null;
+        const childParts = collectTextParts(child, parentStyle, scale, hyperlink, false, inheritedOpacity, lineFlow);
         if (childParts.length > 0) parts.push(...childParts);
 
         if (isBlock) {
