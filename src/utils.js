@@ -1055,6 +1055,47 @@ export function getVisibleShadow(shadowStr, scale) {
   return null;
 }
 
+const RADIANS_PER_UNIT = { deg: Math.PI / 180, grad: Math.PI / 200, rad: 1, turn: Math.PI * 2 };
+
+/**
+ * Returns the start and end point of a CSS gradient line, in pixels of a w x h box.
+ * @see https://www.w3.org/TR/css-images-3/#linear-gradient-syntax
+ * @param {string} direction - Angle ("135deg") or side ("to right"), empty for the CSS default ("to bottom")
+ */
+function getGradientLine(direction, w, h) {
+  // Vector along the line. In SVG the y axis points down, in CSS 0deg points up and 90deg right.
+  let dx = 0;
+  let dy = 1;
+
+  const angle = direction.match(/^(-?[\d.]+)(deg|grad|rad|turn)$/);
+  if (angle) {
+    const radians = parseFloat(angle[1]) * RADIANS_PER_UNIT[angle[2]];
+    dx = Math.sin(radians);
+    dy = -Math.cos(radians);
+  } else if (direction.startsWith('to ')) {
+    // Browsers report corners in the order "to right bottom", authors write "to bottom right"
+    const sides = direction.split(/\s+/);
+    dx = sides.includes('right') - sides.includes('left');
+    dy = sides.includes('bottom') - sides.includes('top');
+    if (dx && dy) {
+      // The middle color of a corner gradient runs through the two other corners
+      dx *= h;
+      dy *= w;
+    }
+  }
+
+  // The line is as long as needed to reach the start and end color exactly in the corners
+  const half = (Math.abs(dx) * w + Math.abs(dy) * h) / (2 * (dx * dx + dy * dy)) || 0;
+  const round = (n) => Math.round(n * 100) / 100;
+
+  return {
+    x1: round(w / 2 - dx * half),
+    y1: round(h / 2 - dy * half),
+    x2: round(w / 2 + dx * half),
+    y2: round(h / 2 + dy * half),
+  };
+}
+
 /**
  * Generates an SVG image for gradients, supporting degrees and keywords.
  */
@@ -1068,78 +1109,18 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const parts = content.split(/,(?![^()]*\))/).map((p) => p.trim());
     if (parts.length < 2) return null;
 
-    let x1 = '0%',
-      y1 = '0%',
-      x2 = '0%',
-      y2 = '100%';
+    // 1. Read the optional first argument: a direction, a color space, or both
+    // (e.g. "135deg", "to right bottom", "to right in oklab")
     let stopsStartIndex = 0;
+    let direction = '';
     const firstPart = parts[0].toLowerCase();
-
-    // 1. Check for Keywords (to right, etc.)
-    if (firstPart.startsWith('to ')) {
+    if (/^(to |in |-?[\d.]+(deg|grad|rad|turn)\b)/.test(firstPart)) {
       stopsStartIndex = 1;
-      const direction = firstPart.replace('to ', '').trim();
-      switch (direction) {
-        case 'top':
-          y1 = '100%';
-          y2 = '0%';
-          break;
-        case 'bottom':
-          y1 = '0%';
-          y2 = '100%';
-          break;
-        case 'left':
-          x1 = '100%';
-          x2 = '0%';
-          break;
-        case 'right':
-          x2 = '100%';
-          break;
-        case 'top right':
-          x1 = '0%';
-          y1 = '100%';
-          x2 = '100%';
-          y2 = '0%';
-          break;
-        case 'top left':
-          x1 = '100%';
-          y1 = '100%';
-          x2 = '0%';
-          y2 = '0%';
-          break;
-        case 'bottom right':
-          x2 = '100%';
-          y2 = '100%';
-          break;
-        case 'bottom left':
-          x1 = '100%';
-          y2 = '100%';
-          break;
-      }
+      direction = firstPart.replace(/\s*\bin .*$/, '');
     }
-    // 2. Check for Degrees (45deg, 90deg, etc.)
-    else if (firstPart.match(/^-?[\d.]+(deg|rad|turn|grad)$/)) {
-      stopsStartIndex = 1;
-      const val = parseFloat(firstPart);
-      // CSS 0deg is Top (North), 90deg is Right (East), 180deg is Bottom (South)
-      // We convert this to SVG coordinates on a unit square (0-100%).
-      // Formula: Map angle to perimeter coordinates.
-      if (!isNaN(val)) {
-        const deg = firstPart.includes('rad') ? val * (180 / Math.PI) : val;
-        const cssRad = ((deg - 90) * Math.PI) / 180; // Correct CSS angle offset
 
-        // Calculate standard vector for rectangle center (50, 50)
-        const scale = 50; // Distance from center to edge (approx)
-        const cos = Math.cos(cssRad); // Y component (reversed in SVG)
-        const sin = Math.sin(cssRad); // X component
-
-        // Invert Y for SVG coordinate system
-        x1 = (50 - sin * scale).toFixed(1) + '%';
-        y1 = (50 + cos * scale).toFixed(1) + '%';
-        x2 = (50 + sin * scale).toFixed(1) + '%';
-        y2 = (50 - cos * scale).toFixed(1) + '%';
-      }
-    }
+    // 2. Place the gradient line in the box
+    const { x1, y1, x2, y2 } = getGradientLine(direction, w, h);
 
     // 3. Process Color Stops
     let stopsXML = '';
@@ -1208,7 +1189,7 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
           <defs>
-            <linearGradient id="grad" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+            <linearGradient id="grad" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
               ${stopsXML}
             </linearGradient>
           </defs>
