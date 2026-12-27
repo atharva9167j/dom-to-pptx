@@ -96,6 +96,18 @@ describe('generateGradientSVG color stop positions', () => {
     expect(parse('linear-gradient(red 20px, green, blue 50%)').stops).toEqual(['red 10%', 'green 30%', 'blue 50%']);
   });
 
+  it('keeps the precision of pixels on a diagonal line', () => {
+    // The line is 424.26px long
+    expect(parse('linear-gradient(135deg, red 10px, blue 100px)').stops).toEqual(['red 2.36%', 'blue 23.57%']);
+  });
+
+  it('converts pixels before the start of the line', () => {
+    expect(parse('linear-gradient(red -20px, blue 150px)')).toEqual({
+      line: [200, -20, 200, 200],
+      stops: ['red 0%', 'blue 77.27%'],
+    });
+  });
+
   it('reads a stop with two positions', () => {
     expect(parse('linear-gradient(red 10% 30%, blue)').stops).toEqual(['red 10%', 'red 30%', 'blue 100%']);
   });
