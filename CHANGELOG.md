@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **Linear Gradient Direction**: `generateGradientSVG()` in `src/utils.js` now places the gradient line the way CSS does. Angles (`135deg`, `90deg`) were turned by a quarter, `to right` and `to left` ran diagonally, corners ran from top to bottom because browsers report them as `to right bottom`, and a color space (`to right in oklab`) was read as a color stop.
+- **Linear Gradient Color Stops**: Stops without a position are now spread between their neighbors (`red 0%, green, blue 20%` puts green at 10%, not 50%), a stop before an earlier one is moved up to it, and pixel positions, two positions for one color and positions outside of 0% to 100% are converted to what SVG understands.
 
 ## [2.1.3] - 2026-12-02
 

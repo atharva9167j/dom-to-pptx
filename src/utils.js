@@ -1055,6 +1055,8 @@ export function getVisibleShadow(shadowStr, scale) {
   return null;
 }
 
+const roundTo2 = (n) => Math.round(n * 100) / 100;
+
 const RADIANS_PER_UNIT = { deg: Math.PI / 180, grad: Math.PI / 200, rad: 1, turn: Math.PI * 2 };
 
 /**
@@ -1086,14 +1088,55 @@ function getGradientLine(direction, w, h) {
 
   // The line is as long as needed to reach the start and end color exactly in the corners
   const half = (Math.abs(dx) * w + Math.abs(dy) * h) / (2 * (dx * dx + dy * dy)) || 0;
-  const round = (n) => Math.round(n * 100) / 100;
 
   return {
-    x1: round(w / 2 - dx * half),
-    y1: round(h / 2 - dy * half),
-    x2: round(w / 2 + dx * half),
-    y2: round(h / 2 + dy * half),
+    x1: w / 2 - dx * half,
+    y1: h / 2 - dy * half,
+    x2: w / 2 + dx * half,
+    y2: h / 2 + dy * half,
   };
+}
+
+/**
+ * Parses a CSS color stop like "red", "red 50%", "red 20px" or "red 10% 30%".
+ * @returns {Array<{color: string, position?: string}>} One stop for each position
+ */
+function parseColorStop(part) {
+  const match = part.match(/^(.*?)((?:\s+-?[\d.]+(?:%|px)?){1,2})$/);
+  if (!match) return [{ color: part }];
+  return match[2]
+    .trim()
+    .split(/\s+/)
+    .map((position) => ({ color: match[1], position }));
+}
+
+/**
+ * Replaces the CSS positions of the stops ("50%", "20px" or none) with fractions of the gradient line.
+ * @see https://www.w3.org/TR/css-images-3/#color-stop-fixup
+ */
+function resolveStopPositions(stops, lineLength) {
+  const last = stops.length - 1;
+  stops[0].position ??= '0%';
+  stops[last].position ??= '100%';
+
+  let previous = 0;
+  stops.forEach((stop, idx) => {
+    if (stop.position === undefined) return;
+    const value = parseFloat(stop.position);
+    stop.position = stop.position.endsWith('%') ? value / 100 : value / lineLength || 0;
+    if (idx === 0) return;
+
+    // A stop can't be before an earlier one
+    const start = stops[previous].position;
+    stop.position = Math.max(stop.position, start);
+
+    // Spread the stops without a position evenly between the two around them
+    const step = (stop.position - start) / (idx - previous);
+    for (let i = previous + 1; i < idx; i++) {
+      stops[i].position = start + step * (i - previous);
+    }
+    previous = idx;
+  });
 }
 
 /**
@@ -1123,20 +1166,23 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const { x1, y1, x2, y2 } = getGradientLine(direction, w, h);
 
     // 3. Process Color Stops
+    const stops = parts.slice(stopsStartIndex).flatMap(parseColorStop);
+    resolveStopPositions(stops, Math.hypot(x2 - x1, y2 - y1));
+
+    // SVG only knows stops from 0% to 100%, so make the line longer if there are others
+    const from = Math.min(0, stops[0].position);
+    const to = Math.max(1, stops[stops.length - 1].position);
+    const pointAt = (position) => ({
+      x: roundTo2(x1 + (x2 - x1) * position),
+      y: roundTo2(y1 + (y2 - y1) * position),
+    });
+    const start = pointAt(from);
+    const end = pointAt(to);
+
     let stopsXML = '';
-    const stopParts = parts.slice(stopsStartIndex);
-
-    stopParts.forEach((part, idx) => {
-      // Parse "Color Position" (e.g., "red 50%")
-      // Regex looks for optional space + number + unit at the end of the string
-      let color = part;
-      let offset = Math.round((idx / (stopParts.length - 1)) * 100) + '%';
-
-      const posMatch = part.match(/^(.*?)\s+(-?[\d.]+(?:%|px)?)$/);
-      if (posMatch) {
-        color = posMatch[1];
-        offset = posMatch[2];
-      }
+    stops.forEach((stop) => {
+      let color = stop.color;
+      const offset = roundTo2(((stop.position - from) / (to - from)) * 100) + '%';
 
       // Handle RGBA/RGB for SVG compatibility
       let opacity = 1;
@@ -1189,7 +1235,7 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
           <defs>
-            <linearGradient id="grad" gradientUnits="userSpaceOnUse" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+            <linearGradient id="grad" gradientUnits="userSpaceOnUse" x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}">
               ${stopsXML}
             </linearGradient>
           </defs>

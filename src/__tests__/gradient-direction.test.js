@@ -3,14 +3,25 @@ import { generateGradientSVG } from '../utils.js';
 
 const STOPS = 'rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%';
 
-// Start and end point of the gradient line in a 400 x 200 box
-const lineOf = (gradient) => {
+// The gradient in a 400 x 200 box
+const parse = (gradient) => {
   const svg = atob(generateGradientSVG(400, 200, gradient, 0, null).split(',')[1]);
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
   const line = doc.querySelector('linearGradient');
   expect(line.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
-  expect(doc.querySelectorAll('stop')).toHaveLength(2);
-  return ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name)));
+  return {
+    line: ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name))),
+    stops: [...doc.querySelectorAll('stop')].map(
+      (stop) => `${stop.getAttribute('stop-color')} ${stop.getAttribute('offset')}`
+    ),
+  };
+};
+
+// Start and end point of the gradient line
+const lineOf = (gradient) => {
+  const { line, stops } = parse(gradient);
+  expect(stops).toHaveLength(2);
+  return line;
 };
 
 describe('generateGradientSVG direction', () => {
@@ -55,5 +66,44 @@ describe('generateGradientSVG direction', () => {
   it('does not take the color space for a color stop', () => {
     expect(lineOf(`linear-gradient(to right in oklab, ${STOPS})`)).toEqual([0, 100, 400, 100]);
     expect(lineOf(`linear-gradient(in oklab, ${STOPS})`)).toEqual([200, 0, 200, 200]);
+  });
+});
+
+describe('generateGradientSVG color stop positions', () => {
+  it.each([
+    ['red, green, blue', ['red 0%', 'green 50%', 'blue 100%']],
+    ['red 0%, green, blue 20%', ['red 0%', 'green 10%', 'blue 20%']],
+    ['red 30%, green, blue 90%', ['red 30%', 'green 60%', 'blue 90%']],
+    ['red, green, blue 40%, white', ['red 0%', 'green 20%', 'blue 40%', 'white 100%']],
+    ['red, green, blue, white 60%', ['red 0%', 'green 20%', 'blue 40%', 'white 60%']],
+  ])('spreads stops without a position between their neighbors: %s', (css, stops) => {
+    expect(parse(`linear-gradient(${css})`).stops).toEqual(stops);
+  });
+
+  it('moves a stop which is before an earlier one', () => {
+    expect(parse('linear-gradient(red 80%, green, blue 20%)').stops).toEqual(['red 80%', 'green 80%', 'blue 80%']);
+    expect(parse('linear-gradient(red 50%, green 20%, blue 40%, white)').stops).toEqual([
+      'red 50%',
+      'green 50%',
+      'blue 50%',
+      'white 100%',
+    ]);
+  });
+
+  it('converts pixels to a part of the gradient line', () => {
+    // The line is 400px long from left to right and 200px from top to bottom
+    expect(parse('linear-gradient(90deg, red 20px, blue 80px)').stops).toEqual(['red 5%', 'blue 20%']);
+    expect(parse('linear-gradient(red 20px, green, blue 50%)').stops).toEqual(['red 10%', 'green 30%', 'blue 50%']);
+  });
+
+  it('reads a stop with two positions', () => {
+    expect(parse('linear-gradient(red 10% 30%, blue)').stops).toEqual(['red 10%', 'red 30%', 'blue 100%']);
+  });
+
+  it('makes the line longer for stops outside of the box', () => {
+    expect(parse('linear-gradient(90deg, red -50%, green 50%, blue 150%)')).toEqual({
+      line: [-200, 100, 600, 100],
+      stops: ['red 0%', 'green 50%', 'blue 100%'],
+    });
   });
 });
