@@ -1100,15 +1100,17 @@ function getGradientLine(direction, w, h) {
 
 /**
  * Parses a CSS color stop like "red", "red 50%", "red 20px" or "red 10% 30%".
- * @returns {Array<{color: string, position?: string}>} One stop for each position
+ * A position alone ("25%") is a hint: it says where the two colors around it are mixed half and half.
+ * @returns {Array<{color?: string, position?: string}>} One stop for each position, hints have no color
  */
 function parseColorStop(part) {
-  const match = part.match(/^(.*?)((?:\s+-?[\d.]+(?:%|px)?){1,2})$/);
+  const match = part.match(/^(.*?)((?:(?:^|\s+)-?[\d.]+(?:%|px)?){1,2})$/);
   if (!match) return [{ color: part }];
+  const color = match[1] || undefined;
   return match[2]
     .trim()
     .split(/\s+/)
-    .map((position) => ({ color: match[1], position }));
+    .map((position) => ({ color, position }));
 }
 
 /**
@@ -1141,34 +1143,69 @@ function resolveStopPositions(stops, lineLength) {
 }
 
 /**
- * Reads the colors of the stops and adds stops where CSS mixes two colors differently than SVG: CSS multiplies
- * them with their opacity first. So "red, transparent" stays red until it's gone, in SVG it would get darker.
+ * Returns the color space in which CSS mixes the colors of a gradient, like "srgb" or "oklch longer hue".
+ */
+function getMixingMethod(method, stops) {
+  // https://www.w3.org/TR/css-color-4/#interpolation-space
+  const isModern = stops.some(({ color }) => /^(?:(?:ok)?(?:lab|lch)|color)\(/i.test(color));
+  const result = method || (isModern ? 'oklab' : 'srgb');
+  if (result === 'srgb') return result;
+  // The browser has to mix the colors. If it can't, sRGB is the best we have.
+  return globalThis.CSS?.supports?.('color', `color-mix(in ${result}, red, blue)`) ? result : 'srgb';
+}
+
+/**
+ * Mixes the colors of two stops like CSS does, `weight` is the part of the second one.
+ */
+function mixStopColors(a, b, weight, method) {
+  // Nothing is left to see of a fully transparent color, so it takes the other one
+  if (weight === 0) return { rgb: a.opacity ? a.rgb : b.rgb, opacity: a.opacity };
+  if (weight === 1) return { rgb: b.opacity ? b.rgb : a.rgb, opacity: b.opacity };
+
+  if (method !== 'srgb') {
+    return readColor(`color-mix(in ${method}, ${a.color}, ${b.color} ${weight * 100}%)`);
+  }
+  // CSS multiplies the colors with their opacity before it mixes them
+  const opacity = a.opacity * (1 - weight) + b.opacity * weight;
+  const rgb = a.rgb.map((c, i) => (c * a.opacity * (1 - weight) + b.rgb[i] * b.opacity * weight) / opacity);
+  return { rgb, opacity };
+}
+
+function readColor(color) {
+  const { hex, opacity } = parseColor(color);
+  return { rgb: (hex || '000000').match(/../g).map((c) => parseInt(c, 16)), opacity };
+}
+
+/**
+ * Reads the colors of the stops and adds stops where SVG would mix two colors differently than CSS. SVG mixes them
+ * evenly in sRGB and ignores the opacity, so "red, transparent" would get darker before it's gone.
  * @returns {Array<{position: number, rgb: number[], opacity: number}>}
  */
-function matchCssColorMixing(stops) {
-  const colors = stops.map(({ color, position }) => {
-    const { hex, opacity } = parseColor(color);
-    return { position, rgb: (hex || '000000').match(/../g).map((c) => parseInt(c, 16)), opacity };
+function toSvgStops(stops, method) {
+  const colors = [];
+  stops.forEach(({ color, position }) => {
+    if (color) colors.push({ color, position, ...readColor(color) });
+    else colors[colors.length - 1].hint = position;
   });
 
   return colors.flatMap((stop, idx) => {
     const next = colors[idx + 1];
-    if (!next || stop.opacity === next.opacity || stop.position === next.position) return [stop];
+    if (!next || stop.position === next.position) return [stop];
 
-    // If one of the two is fully transparent, only the other color is visible
-    if (stop.opacity === 0) return [{ ...stop, rgb: next.rgb }];
-    if (next.opacity === 0) return [stop, { ...next, rgb: stop.rgb }];
+    const length = next.position - stop.position;
+    const middle = stop.hint === undefined ? 0.5 : (stop.hint - stop.position) / length;
+    const isEven = middle === 0.5 && method === 'srgb';
+    if (isEven && stop.opacity === next.opacity) return [stop];
 
-    const between = [stop];
-    for (let t = 1 / 8; t < 1; t += 1 / 8) {
-      const opacity = stop.opacity * (1 - t) + next.opacity * t;
-      between.push({
-        position: stop.position + (next.position - stop.position) * t,
-        rgb: stop.rgb.map((c, i) => (c * stop.opacity * (1 - t) + next.rgb[i] * next.opacity * t) / opacity),
-        opacity,
-      });
-    }
-    return between;
+    const steps = isEven && !(stop.opacity && next.opacity) ? 1 : 16;
+    const mixed = Array.from({ length: steps + 1 }, (_, i) => {
+      const weight = i / steps;
+      // https://www.w3.org/TR/css-images-3/#color-interpolation-hint, solved for the position
+      const part = middle > 0 ? weight ** (Math.log(middle) / Math.log(0.5)) : 0;
+      return { position: stop.position + length * part, ...mixStopColors(stop, next, weight, method) };
+    });
+    // With the hint at the next stop all of them are there, so the first color has to stay until then
+    return middle === 1 ? [stop, ...mixed] : mixed;
   });
 }
 
@@ -1189,10 +1226,12 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     // (e.g. "135deg", "to right bottom", "to right in oklab")
     let stopsStartIndex = 0;
     let direction = '';
+    let method = '';
     const firstPart = parts[0].toLowerCase();
     if (/^(to |in |-?[\d.]+(deg|grad|rad|turn)\b)/.test(firstPart)) {
       stopsStartIndex = 1;
-      direction = firstPart.replace(/\s*\bin .*$/, '');
+      method = firstPart.match(/\bin ([a-z\d-]+(?: \w+ hue)?)/)?.[1] ?? '';
+      direction = firstPart.replace(`in ${method}`, '').trim();
     }
 
     // 2. Place the gradient line in the box
@@ -1213,7 +1252,7 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const end = pointAt(to);
 
     let stopsXML = '';
-    matchCssColorMixing(stops).forEach(({ position, rgb, opacity }) => {
+    toSvgStops(stops, getMixingMethod(method, stops)).forEach(({ position, rgb, opacity }) => {
       const offset = roundTo2(((position - from) / (to - from)) * 100) + '%';
       const color = `rgb(${rgb.map(Math.round).join(', ')})`;
       stopsXML += `<stop offset="${offset}" stop-color="${color}" stop-opacity="${roundTo3(opacity)}"/>`;

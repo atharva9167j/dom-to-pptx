@@ -33,11 +33,14 @@ const parse = (gradient) => {
   expect(line.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
   return {
     line: ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name))),
-    stops: [...doc.querySelectorAll('stop')].map((stop) => {
-      const color = stop.getAttribute('stop-color');
-      const opacity = stop.getAttribute('stop-opacity');
-      return `${NAMES[color] ?? color} ${stop.getAttribute('offset')}${opacity === '1' ? '' : ` / ${opacity}`}`;
-    }),
+    stops: [...doc.querySelectorAll('stop')]
+      .map((stop) => {
+        const color = stop.getAttribute('stop-color');
+        const opacity = stop.getAttribute('stop-opacity');
+        return `${NAMES[color] ?? color} ${stop.getAttribute('offset')}${opacity === '1' ? '' : ` / ${opacity}`}`;
+      })
+      // Two equal stops in a row look the same as one
+      .filter((stop, idx, all) => stop !== all[idx - 1]),
   };
 };
 
@@ -90,6 +93,7 @@ describe('generateGradientSVG direction', () => {
   it('does not take the color space for a color stop', () => {
     expect(lineOf(`linear-gradient(to right in oklab, ${STOPS})`)).toEqual([0, 100, 400, 100]);
     expect(lineOf(`linear-gradient(in oklab, ${STOPS})`)).toEqual([200, 0, 200, 200]);
+    expect(lineOf(`linear-gradient(in oklch longer hue to right, ${STOPS})`)).toEqual([0, 100, 400, 100]);
   });
 });
 
@@ -180,9 +184,31 @@ describe('generateGradientSVG colors', () => {
 
   it('mixes colors with different opacity like CSS', () => {
     const { stops } = parse('linear-gradient(rgb(255 0 0 / 50%), rgb(0 0 255 / 25%))');
-    expect(stops).toHaveLength(9);
     // In the middle there is twice as much red as blue, because it is twice as opaque
-    expect(stops[4]).toBe('rgb(170, 0, 85) 50% / 0.375');
+    expect(stops).toContain('rgb(170, 0, 85) 50% / 0.375');
     expect(stops.at(-1)).toBe('blue 100% / 0.25');
+  });
+
+  // A position without a color is where the colors around it are mixed half and half
+  it.each([
+    ['red 0%, 25%, blue 100%', 'rgb(128, 0, 128) 25%'],
+    ['90deg, red 0%, 80%, blue 100%', 'rgb(128, 0, 128) 80%'],
+    ['90deg, red, 100px, blue', 'rgb(128, 0, 128) 25%'],
+    ['red 20%, 40%, blue 80%', 'rgb(128, 0, 128) 40%'],
+  ])('puts the middle of the colors at the hint: %s', (css, middle) => {
+    const { stops } = parse(`linear-gradient(${css})`);
+    expect(stops).toContain(middle);
+    expect(stops.filter((stop) => !/^(red|blue|rgb\(\d+, 0, \d+\)) [\d.]+%$/.test(stop))).toEqual([]);
+  });
+
+  it('makes a hard edge for a hint at one of the stops', () => {
+    expect(new Set(parse('linear-gradient(red, 100%, blue)').stops.filter((stop) => !stop.endsWith(' 100%')))).toEqual(
+      new Set(['red 0%'])
+    );
+    expect(parse('linear-gradient(red 50%, 50%, blue)').stops.at(-2)).toBe('blue 50%');
+  });
+
+  it('mixes in sRGB if the browser does not know the color space', () => {
+    expect(parse('linear-gradient(in oklab, red, blue)').stops).toEqual(['red 0%', 'blue 100%']);
   });
 });

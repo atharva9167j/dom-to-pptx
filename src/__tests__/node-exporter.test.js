@@ -151,6 +151,27 @@ describe('getLaunchArgs', () => {
     const mediaFiles = Object.keys(zip.files).filter((k) => k.startsWith('ppt/media/'));
     expect(mediaFiles.length).toBeGreaterThanOrEqual(2);
   }, 40000);
+
+  it('mixes gradient colors in the color space of the CSS', async () => {
+    const html = `
+      <!doctype html>
+      <style>
+        body { margin: 0; }
+        .slide { width: 960px; height: 540px; background: linear-gradient(to right in oklab, red, blue); }
+      </style>
+      <div class="slide"></div>
+    `;
+    const zip = await JSZip.loadAsync(await exportHtmlToPptx(html, { selector: '.slide' }));
+    const file = Object.values(zip.files).find((f) => /^ppt\/media\/.*\.svg$/.test(f.name));
+    const [, r, g, b] = (await file.async('string'))
+      .match(/offset="50%" stop-color="rgb\((\d+), (\d+), (\d+)\)"/)
+      .map(Number);
+
+    // Halfway between red and blue is rgb(140, 83, 162) in OKLab and rgb(128, 0, 128) in sRGB
+    expect(Math.abs(r - 140)).toBeLessThanOrEqual(2);
+    expect(Math.abs(g - 83)).toBeLessThanOrEqual(2);
+    expect(Math.abs(b - 162)).toBeLessThanOrEqual(2);
+  }, 40000);
 });
 
 describe('ensureBrowser', () => {
