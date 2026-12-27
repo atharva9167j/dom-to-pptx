@@ -1056,6 +1056,7 @@ export function getVisibleShadow(shadowStr, scale) {
 }
 
 const roundTo2 = (n) => Math.round(n * 100) / 100;
+const roundTo3 = (n) => Math.round(n * 1000) / 1000;
 
 const RADIANS_PER_UNIT = { deg: Math.PI / 180, grad: Math.PI / 200, rad: 1, turn: Math.PI * 2 };
 
@@ -1140,6 +1141,38 @@ function resolveStopPositions(stops, lineLength) {
 }
 
 /**
+ * Reads the colors of the stops and adds stops where CSS mixes two colors differently than SVG: CSS multiplies
+ * them with their opacity first. So "red, transparent" stays red until it's gone, in SVG it would get darker.
+ * @returns {Array<{position: number, rgb: number[], opacity: number}>}
+ */
+function matchCssColorMixing(stops) {
+  const colors = stops.map(({ color, position }) => {
+    const { hex, opacity } = parseColor(color);
+    return { position, rgb: (hex || '000000').match(/../g).map((c) => parseInt(c, 16)), opacity };
+  });
+
+  return colors.flatMap((stop, idx) => {
+    const next = colors[idx + 1];
+    if (!next || stop.opacity === next.opacity || stop.position === next.position) return [stop];
+
+    // If one of the two is fully transparent, only the other color is visible
+    if (stop.opacity === 0) return [{ ...stop, rgb: next.rgb }];
+    if (next.opacity === 0) return [stop, { ...next, rgb: stop.rgb }];
+
+    const between = [stop];
+    for (let t = 1 / 8; t < 1; t += 1 / 8) {
+      const opacity = stop.opacity * (1 - t) + next.opacity * t;
+      between.push({
+        position: stop.position + (next.position - stop.position) * t,
+        rgb: stop.rgb.map((c, i) => (c * stop.opacity * (1 - t) + next.rgb[i] * next.opacity * t) / opacity),
+        opacity,
+      });
+    }
+    return between;
+  });
+}
+
+/**
  * Generates an SVG image for gradients, supporting degrees and keywords.
  */
 export function generateGradientSVG(w, h, bgString, radius, border) {
@@ -1180,21 +1213,10 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const end = pointAt(to);
 
     let stopsXML = '';
-    stops.forEach((stop) => {
-      let color = stop.color;
-      const offset = roundTo2(((stop.position - from) / (to - from)) * 100) + '%';
-
-      // Handle RGBA/RGB for SVG compatibility
-      let opacity = 1;
-      if (color.includes('rgba')) {
-        const rgbaMatch = color.match(/[\d.]+/g);
-        if (rgbaMatch && rgbaMatch.length >= 4) {
-          opacity = rgbaMatch[3];
-          color = `rgb(${rgbaMatch[0]},${rgbaMatch[1]},${rgbaMatch[2]})`;
-        }
-      }
-
-      stopsXML += `<stop offset="${offset}" stop-color="${color.trim()}" stop-opacity="${opacity}"/>`;
+    matchCssColorMixing(stops).forEach(({ position, rgb, opacity }) => {
+      const offset = roundTo2(((position - from) / (to - from)) * 100) + '%';
+      const color = `rgb(${rgb.map(Math.round).join(', ')})`;
+      stopsXML += `<stop offset="${offset}" stop-color="${color}" stop-opacity="${roundTo3(opacity)}"/>`;
     });
 
     let strokeAttr = '';

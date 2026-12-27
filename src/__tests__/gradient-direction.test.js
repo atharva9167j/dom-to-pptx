@@ -1,7 +1,29 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { generateGradientSVG } from '../utils.js';
 
 const STOPS = 'rgb(255, 0, 0) 0%, rgb(0, 0, 255) 100%';
+
+// jsdom has no canvas, which utils.js needs to read colors, but it knows the CSS color syntax
+let canvas;
+beforeAll(() => {
+  const el = document.body.appendChild(document.createElement('i'));
+  canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    set fillStyle(color) {
+      el.style.color = color;
+    },
+    get fillStyle() {
+      return getComputedStyle(el).color;
+    },
+  });
+});
+afterAll(() => canvas.mockRestore());
+
+const NAMES = {
+  'rgb(255, 0, 0)': 'red',
+  'rgb(0, 128, 0)': 'green',
+  'rgb(0, 0, 255)': 'blue',
+  'rgb(255, 255, 255)': 'white',
+};
 
 // The gradient in a 400 x 200 box
 const parse = (gradient) => {
@@ -11,9 +33,11 @@ const parse = (gradient) => {
   expect(line.getAttribute('gradientUnits')).toBe('userSpaceOnUse');
   return {
     line: ['x1', 'y1', 'x2', 'y2'].map((name) => Number(line.getAttribute(name))),
-    stops: [...doc.querySelectorAll('stop')].map(
-      (stop) => `${stop.getAttribute('stop-color')} ${stop.getAttribute('offset')}`
-    ),
+    stops: [...doc.querySelectorAll('stop')].map((stop) => {
+      const color = stop.getAttribute('stop-color');
+      const opacity = stop.getAttribute('stop-opacity');
+      return `${NAMES[color] ?? color} ${stop.getAttribute('offset')}${opacity === '1' ? '' : ` / ${opacity}`}`;
+    }),
   };
 };
 
@@ -108,8 +132,17 @@ describe('generateGradientSVG color stop positions', () => {
     });
   });
 
-  it('reads a stop with two positions', () => {
-    expect(parse('linear-gradient(red 10% 30%, blue)').stops).toEqual(['red 10%', 'red 30%', 'blue 100%']);
+  it.each([
+    ['red 10% 30%, blue', ['red 10%', 'red 30%', 'blue 100%']],
+    ['90deg, red 0% 40%, blue 40% 100%', ['red 0%', 'red 40%', 'blue 40%', 'blue 100%']],
+    ['red 20% 50%, blue 50% 80%', ['red 20%', 'red 50%', 'blue 50%', 'blue 80%']],
+    ['90deg, red 50%, blue 50%', ['red 50%', 'blue 50%']],
+    [
+      'red 0% 25%, green 25% 75%, blue 75% 100%',
+      ['red 0%', 'red 25%', 'green 25%', 'green 75%', 'blue 75%', 'blue 100%'],
+    ],
+  ])('keeps hard edges and two positions for one color: %s', (css, stops) => {
+    expect(parse(`linear-gradient(${css})`).stops).toEqual(stops);
   });
 
   it('makes the line longer for stops outside of the box', () => {
@@ -117,5 +150,39 @@ describe('generateGradientSVG color stop positions', () => {
       line: [-200, 100, 600, 100],
       stops: ['red 0%', 'green 50%', 'blue 100%'],
     });
+  });
+});
+
+describe('generateGradientSVG colors', () => {
+  it.each([
+    ['rgb(255 0 0 / 50%), rgb(0 0 255 / 50%)', ['red 0% / 0.5', 'blue 100% / 0.5']],
+    ['rgba(255, 0, 0, 0.5), rgba(0 0 255 / 0.5)', ['red 0% / 0.5', 'blue 100% / 0.5']],
+    ['rgba(255, 0, 0, 25%), #0000ff40', ['red 0% / 0.25', 'blue 100% / 0.25']],
+    ['hsl(0 100% 50%), hsl(240, 100%, 50%)', ['red 0%', 'blue 100%']],
+  ])('reads the color syntax of %s', (css, stops) => {
+    const result = parse(`linear-gradient(${css})`).stops;
+    expect([result[0], result.at(-1)]).toEqual(stops);
+  });
+
+  it('fades to transparent without getting darker', () => {
+    expect(parse('linear-gradient(rgba(255, 0, 0, 0.5), transparent)').stops).toEqual([
+      'red 0% / 0.5',
+      'red 100% / 0',
+      'rgb(0, 0, 0) 100% / 0',
+    ]);
+    expect(parse('linear-gradient(red, transparent 40%, blue 60%)').stops).toEqual([
+      'red 0%',
+      'red 40% / 0',
+      'blue 40% / 0',
+      'blue 60%',
+    ]);
+  });
+
+  it('mixes colors with different opacity like CSS', () => {
+    const { stops } = parse('linear-gradient(rgb(255 0 0 / 50%), rgb(0 0 255 / 25%))');
+    expect(stops).toHaveLength(9);
+    // In the middle there is twice as much red as blue, because it is twice as opaque
+    expect(stops[4]).toBe('rgb(170, 0, 85) 50% / 0.375');
+    expect(stops.at(-1)).toBe('blue 100% / 0.25');
   });
 });
