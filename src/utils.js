@@ -1055,6 +1055,160 @@ export function getVisibleShadow(shadowStr, scale) {
   return null;
 }
 
+const roundTo2 = (n) => Math.round(n * 100) / 100;
+const roundTo3 = (n) => Math.round(n * 1000) / 1000;
+
+const RADIANS_PER_UNIT = { deg: Math.PI / 180, grad: Math.PI / 200, rad: 1, turn: Math.PI * 2 };
+
+/**
+ * Returns the start and end point of a CSS gradient line, in pixels of a w x h box.
+ * @see https://www.w3.org/TR/css-images-3/#linear-gradient-syntax
+ * @param {string} direction - Angle ("135deg") or side ("to right"), empty for the CSS default ("to bottom")
+ */
+function getGradientLine(direction, w, h) {
+  // Vector along the line. In SVG the y axis points down, in CSS 0deg points up and 90deg right.
+  let dx = 0;
+  let dy = 1;
+
+  const angle = direction.match(/^(-?[\d.]+)(deg|grad|rad|turn)$/);
+  if (angle) {
+    const radians = parseFloat(angle[1]) * RADIANS_PER_UNIT[angle[2]];
+    dx = Math.sin(radians);
+    dy = -Math.cos(radians);
+  } else if (direction.startsWith('to ')) {
+    // Browsers report corners in the order "to right bottom", authors write "to bottom right"
+    const sides = direction.split(/\s+/);
+    dx = sides.includes('right') - sides.includes('left');
+    dy = sides.includes('bottom') - sides.includes('top');
+    if (dx && dy) {
+      // The middle color of a corner gradient runs through the two other corners
+      dx *= h;
+      dy *= w;
+    }
+  }
+
+  // The line is as long as needed to reach the start and end color exactly in the corners
+  const half = (Math.abs(dx) * w + Math.abs(dy) * h) / (2 * (dx * dx + dy * dy)) || 0;
+
+  return {
+    x1: w / 2 - dx * half,
+    y1: h / 2 - dy * half,
+    x2: w / 2 + dx * half,
+    y2: h / 2 + dy * half,
+  };
+}
+
+/**
+ * Parses a CSS color stop like "red", "red 50%", "red 20px" or "red 10% 30%".
+ * A position alone ("25%") is a hint: it says where the two colors around it are mixed half and half.
+ * @returns {Array<{color?: string, position?: string}>} One stop for each position, hints have no color
+ */
+function parseColorStop(part) {
+  const match = part.match(/^(.*?)((?:(?:^|\s+)-?[\d.]+(?:%|px)?){1,2})$/);
+  if (!match) return [{ color: part }];
+  const color = match[1] || undefined;
+  return match[2]
+    .trim()
+    .split(/\s+/)
+    .map((position) => ({ color, position }));
+}
+
+/**
+ * Replaces the CSS positions of the stops ("50%", "20px" or none) with fractions of the gradient line.
+ * @see https://www.w3.org/TR/css-images-3/#color-stop-fixup
+ */
+function resolveStopPositions(stops, lineLength) {
+  const last = stops.length - 1;
+  stops[0].position ??= '0%';
+  stops[last].position ??= '100%';
+
+  let previous = 0;
+  stops.forEach((stop, idx) => {
+    if (stop.position === undefined) return;
+    const value = parseFloat(stop.position);
+    stop.position = stop.position.endsWith('%') ? value / 100 : value / lineLength || 0;
+    if (idx === 0) return;
+
+    // A stop can't be before an earlier one
+    const start = stops[previous].position;
+    stop.position = Math.max(stop.position, start);
+
+    // Spread the stops without a position evenly between the two around them
+    const step = (stop.position - start) / (idx - previous);
+    for (let i = previous + 1; i < idx; i++) {
+      stops[i].position = start + step * (i - previous);
+    }
+    previous = idx;
+  });
+}
+
+/**
+ * Returns the color space in which CSS mixes the colors of a gradient, like "srgb" or "oklch longer hue".
+ */
+function getMixingMethod(method, stops) {
+  // https://www.w3.org/TR/css-color-4/#interpolation-space
+  const isModern = stops.some(({ color }) => /^(?:(?:ok)?(?:lab|lch)|color)\(/i.test(color));
+  const result = method || (isModern ? 'oklab' : 'srgb');
+  if (result === 'srgb') return result;
+  // The browser has to mix the colors. If it can't, sRGB is the best we have.
+  return globalThis.CSS?.supports?.('color', `color-mix(in ${result}, red, blue)`) ? result : 'srgb';
+}
+
+/**
+ * Mixes the colors of two stops like CSS does, `weight` is the part of the second one.
+ */
+function mixStopColors(a, b, weight, method) {
+  // Nothing is left to see of a fully transparent color, so it takes the other one
+  if (weight === 0) return { rgb: a.opacity ? a.rgb : b.rgb, opacity: a.opacity };
+  if (weight === 1) return { rgb: b.opacity ? b.rgb : a.rgb, opacity: b.opacity };
+
+  if (method !== 'srgb') {
+    return readColor(`color-mix(in ${method}, ${a.color}, ${b.color} ${weight * 100}%)`);
+  }
+  // CSS multiplies the colors with their opacity before it mixes them
+  const opacity = a.opacity * (1 - weight) + b.opacity * weight;
+  const rgb = a.rgb.map((c, i) => (c * a.opacity * (1 - weight) + b.rgb[i] * b.opacity * weight) / opacity);
+  return { rgb, opacity };
+}
+
+function readColor(color) {
+  const { hex, opacity } = parseColor(color);
+  return { rgb: (hex || '000000').match(/../g).map((c) => parseInt(c, 16)), opacity };
+}
+
+/**
+ * Reads the colors of the stops and adds stops where SVG would mix two colors differently than CSS. SVG mixes them
+ * evenly in sRGB and ignores the opacity, so "red, transparent" would get darker before it's gone.
+ * @returns {Array<{position: number, rgb: number[], opacity: number}>}
+ */
+function toSvgStops(stops, method) {
+  const colors = [];
+  stops.forEach(({ color, position }) => {
+    if (color) colors.push({ color, position, ...readColor(color) });
+    else colors[colors.length - 1].hint = position;
+  });
+
+  return colors.flatMap((stop, idx) => {
+    const next = colors[idx + 1];
+    if (!next || stop.position === next.position) return [stop];
+
+    const length = next.position - stop.position;
+    const middle = stop.hint === undefined ? 0.5 : (stop.hint - stop.position) / length;
+    const isEven = middle === 0.5 && method === 'srgb';
+    if (isEven && stop.opacity === next.opacity) return [stop];
+
+    const steps = isEven && !(stop.opacity && next.opacity) ? 1 : 16;
+    const mixed = Array.from({ length: steps + 1 }, (_, i) => {
+      const weight = i / steps;
+      // https://www.w3.org/TR/css-images-3/#color-interpolation-hint, solved for the position
+      const part = middle > 0 ? weight ** (Math.log(middle) / Math.log(0.5)) : 0;
+      return { position: stop.position + length * part, ...mixStopColors(stop, next, weight, method) };
+    });
+    // With the hint at the next stop all of them are there, so the first color has to stay until then
+    return middle === 1 ? [stop, ...mixed] : mixed;
+  });
+}
+
 /**
  * Generates an SVG image for gradients, supporting degrees and keywords.
  */
@@ -1068,106 +1222,40 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const parts = content.split(/,(?![^()]*\))/).map((p) => p.trim());
     if (parts.length < 2) return null;
 
-    let x1 = '0%',
-      y1 = '0%',
-      x2 = '0%',
-      y2 = '100%';
+    // 1. Read the optional first argument: a direction, a color space, or both
+    // (e.g. "135deg", "to right bottom", "to right in oklab")
     let stopsStartIndex = 0;
+    let direction = '';
+    let method = '';
     const firstPart = parts[0].toLowerCase();
-
-    // 1. Check for Keywords (to right, etc.)
-    if (firstPart.startsWith('to ')) {
+    if (/^(to |in |-?[\d.]+(deg|grad|rad|turn)\b)/.test(firstPart)) {
       stopsStartIndex = 1;
-      const direction = firstPart.replace('to ', '').trim();
-      switch (direction) {
-        case 'top':
-          y1 = '100%';
-          y2 = '0%';
-          break;
-        case 'bottom':
-          y1 = '0%';
-          y2 = '100%';
-          break;
-        case 'left':
-          x1 = '100%';
-          x2 = '0%';
-          break;
-        case 'right':
-          x2 = '100%';
-          break;
-        case 'top right':
-          x1 = '0%';
-          y1 = '100%';
-          x2 = '100%';
-          y2 = '0%';
-          break;
-        case 'top left':
-          x1 = '100%';
-          y1 = '100%';
-          x2 = '0%';
-          y2 = '0%';
-          break;
-        case 'bottom right':
-          x2 = '100%';
-          y2 = '100%';
-          break;
-        case 'bottom left':
-          x1 = '100%';
-          y2 = '100%';
-          break;
-      }
+      method = firstPart.match(/\bin ([a-z\d-]+(?: \w+ hue)?)/)?.[1] ?? '';
+      direction = firstPart.replace(`in ${method}`, '').trim();
     }
-    // 2. Check for Degrees (45deg, 90deg, etc.)
-    else if (firstPart.match(/^-?[\d.]+(deg|rad|turn|grad)$/)) {
-      stopsStartIndex = 1;
-      const val = parseFloat(firstPart);
-      // CSS 0deg is Top (North), 90deg is Right (East), 180deg is Bottom (South)
-      // We convert this to SVG coordinates on a unit square (0-100%).
-      // Formula: Map angle to perimeter coordinates.
-      if (!isNaN(val)) {
-        const deg = firstPart.includes('rad') ? val * (180 / Math.PI) : val;
-        const cssRad = ((deg - 90) * Math.PI) / 180; // Correct CSS angle offset
 
-        // Calculate standard vector for rectangle center (50, 50)
-        const scale = 50; // Distance from center to edge (approx)
-        const cos = Math.cos(cssRad); // Y component (reversed in SVG)
-        const sin = Math.sin(cssRad); // X component
-
-        // Invert Y for SVG coordinate system
-        x1 = (50 - sin * scale).toFixed(1) + '%';
-        y1 = (50 + cos * scale).toFixed(1) + '%';
-        x2 = (50 + sin * scale).toFixed(1) + '%';
-        y2 = (50 - cos * scale).toFixed(1) + '%';
-      }
-    }
+    // 2. Place the gradient line in the box
+    const { x1, y1, x2, y2 } = getGradientLine(direction, w, h);
 
     // 3. Process Color Stops
+    const stops = parts.slice(stopsStartIndex).flatMap(parseColorStop);
+    resolveStopPositions(stops, Math.hypot(x2 - x1, y2 - y1));
+
+    // SVG only knows stops from 0% to 100%, so make the line longer if there are others
+    const from = Math.min(0, stops[0].position);
+    const to = Math.max(1, stops[stops.length - 1].position);
+    const pointAt = (position) => ({
+      x: roundTo2(x1 + (x2 - x1) * position),
+      y: roundTo2(y1 + (y2 - y1) * position),
+    });
+    const start = pointAt(from);
+    const end = pointAt(to);
+
     let stopsXML = '';
-    const stopParts = parts.slice(stopsStartIndex);
-
-    stopParts.forEach((part, idx) => {
-      // Parse "Color Position" (e.g., "red 50%")
-      // Regex looks for optional space + number + unit at the end of the string
-      let color = part;
-      let offset = Math.round((idx / (stopParts.length - 1)) * 100) + '%';
-
-      const posMatch = part.match(/^(.*?)\s+(-?[\d.]+(?:%|px)?)$/);
-      if (posMatch) {
-        color = posMatch[1];
-        offset = posMatch[2];
-      }
-
-      // Handle RGBA/RGB for SVG compatibility
-      let opacity = 1;
-      if (color.includes('rgba')) {
-        const rgbaMatch = color.match(/[\d.]+/g);
-        if (rgbaMatch && rgbaMatch.length >= 4) {
-          opacity = rgbaMatch[3];
-          color = `rgb(${rgbaMatch[0]},${rgbaMatch[1]},${rgbaMatch[2]})`;
-        }
-      }
-
-      stopsXML += `<stop offset="${offset}" stop-color="${color.trim()}" stop-opacity="${opacity}"/>`;
+    toSvgStops(stops, getMixingMethod(method, stops)).forEach(({ position, rgb, opacity }) => {
+      const offset = roundTo2(((position - from) / (to - from)) * 100) + '%';
+      const color = `rgb(${rgb.map(Math.round).join(', ')})`;
+      stopsXML += `<stop offset="${offset}" stop-color="${color}" stop-opacity="${roundTo3(opacity)}"/>`;
     });
 
     let strokeAttr = '';
@@ -1208,7 +1296,7 @@ export function generateGradientSVG(w, h, bgString, radius, border) {
     const svg = `
       <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
           <defs>
-            <linearGradient id="grad" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">
+            <linearGradient id="grad" gradientUnits="userSpaceOnUse" x1="${start.x}" y1="${start.y}" x2="${end.x}" y2="${end.y}">
               ${stopsXML}
             </linearGradient>
           </defs>

@@ -25,3 +25,4 @@ A huge thank you to everyone who has contributed to `dom-to-pptx`! This project 
 - [Lijo](https://github.com/lijokad)
 - [DysonLiu](https://github.com/DysonLiu)
 - [Vricken](https://github.com/Vricken)
+- [Claniel](https://github.com/Claniel)
