@@ -64,7 +64,7 @@ The validator in [VALIDATION.md](VALIDATION.md) enforces this list.
 | `outline` | ❌ | Not mapped. Use `border`. |
 | `box-shadow: x y blur <color>` (outer) | ✅ | Converted to PPTX outer shadow (angle + distance). |
 | `box-shadow: inset …` | ❌ | Inset shadows are ignored. |
-| Multiple `box-shadow` values | ⚠️ | Only the first shadow is rendered. |
+| Multiple `box-shadow` values | ⚠️ | Only the first drop shadow is rendered. Rings (`0 0 0 1px`) are ignored, use `border`. |
 | `text-shadow` | ⚠️ | Limited / often dropped. Use color + weight contrast instead. |
 
 ---

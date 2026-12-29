@@ -1026,27 +1026,36 @@ function inlineSvgStyles(source, target) {
   }
 }
 
+// PptxGenJS replaces a 0 with its default (blur 8pt, offset 4pt). This is written to the file as 0.
+const ALMOST_ZERO = 1e-6;
+
+/**
+ * Returns the first drop shadow of a computed box-shadow. Inset shadows, transparent ones and
+ * rings (only a spread, like "0 0 0 1px") have no PPTX outer shadow and are skipped.
+ */
 export function getVisibleShadow(shadowStr, scale) {
   if (!shadowStr || shadowStr === 'none') return null;
   const shadows = shadowStr.split(/,(?![^()]*\))/);
   for (let s of shadows) {
     s = s.trim();
-    if (s.startsWith('rgba(0, 0, 0, 0)')) continue;
-    const match = s.match(/(rgba?\([^)]+\)|#[0-9a-fA-F]+)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/);
+    if (/\sinset$/.test(s)) continue;
+    // The color comes first and can have any syntax, e.g. "oklab(0 0 0 / 0.5)"
+    const match = s.match(/^([a-z#].*?)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/i);
     if (match) {
-      const colorStr = match[1];
       const x = parseFloat(match[2]);
       const y = parseFloat(match[3]);
       const blur = parseFloat(match[4]);
+      const colorObj = parseColor(match[1]);
+      if (colorObj.opacity === 0 || (x === 0 && y === 0 && blur === 0)) continue;
       const distance = Math.sqrt(x * x + y * y);
-      let angle = Math.atan2(y, x) * (180 / Math.PI);
+      let angle = Math.round(Math.atan2(y, x) * (180 / Math.PI));
       if (angle < 0) angle += 360;
-      const colorObj = parseColor(colorStr);
       return {
         type: 'outer',
-        angle: angle,
-        blur: blur * 0.75 * scale,
-        offset: distance * 0.75 * scale,
+        // An angle of 0 would become 270
+        angle: angle || 359,
+        blur: blur * 0.75 * scale || ALMOST_ZERO,
+        offset: distance * 0.75 * scale || ALMOST_ZERO,
         color: colorObj.hex || '000000',
         opacity: colorObj.opacity,
       };
