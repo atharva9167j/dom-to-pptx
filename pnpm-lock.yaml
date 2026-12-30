@@ -1,7 +1,7 @@
 lockfileVersion: '9.0'
 
 settings:
-  autoInstallPeers: true
+  autoInstallPeers: false
   excludeLinksFromLockfile: false
 
 importers:
@@ -28,9 +28,18 @@ importers:
       pptxgenjs:
         specifier: ^4.0.1
         version: 4.0.1
+    peerDependencies:
+      '@puppeteer/browsers':
+        specifier: ^3.0.4
+        version: 3.0.4
       puppeteer:
         specifier: ^25.1.0
         version: 25.1.0
+    peerDependenciesMeta:
+      '@puppeteer/browsers':
+        optional: true
+      puppeteer:
+        optional: true
     devDependencies:
       '@eslint/js':
         specifier: ^10.0.1
@@ -98,9 +107,15 @@ importers:
 
   packages/dom-to-pptx-exporter:
     dependencies:
+      '@puppeteer/browsers':
+        specifier: ^3.0.4
+        version: 3.0.4
       dom-to-pptx:
         specifier: workspace:*
         version: link:../..
+      puppeteer:
+        specifier: ^25.1.0
+        version: 25.1.0
 
   packages/dom-to-pptx-skills:
     dependencies:
