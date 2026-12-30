@@ -172,6 +172,47 @@ describe('getLaunchArgs', () => {
     expect(Math.abs(g - 83)).toBeLessThanOrEqual(2);
     expect(Math.abs(b - 162)).toBeLessThanOrEqual(2);
   }, 40000);
+
+  it('exports the drop shadow of a box-shadow', async () => {
+    const shadows = {
+      '0 10px 30px rgba(0, 0, 0, 0.3)': 'blur 30, distance 10, angle 90, 000000',
+      // An inset shadow or a ring in front of the drop shadow
+      'inset 0 1px 0 white, 0 10px 30px blue': 'blur 30, distance 10, angle 90, 0000FF',
+      '0 0 0 1px red, 0 10px 30px blue': 'blur 30, distance 10, angle 90, 0000FF',
+      '0 0 #0000, 0 0 0 1px red, 0 10px 30px blue': 'blur 30, distance 10, angle 90, 0000FF',
+      '0 10px 30px oklab(0 0 0 / 0.5)': 'blur 30, distance 10, angle 90, 000000',
+      // A 0 must not turn into the default of PptxGenJS
+      '16px 16px 0 black': 'blur 0, distance 22.63, angle 45, 000000',
+      '8px 0 0 black': 'blur 0, distance 8, angle 359, 000000',
+      '0 0 20px #d946ef': 'blur 20, distance 0, angle 359, D946EF',
+      'inset 0 2px 4px black': 'none',
+      '0 0 0 3px black': 'none',
+    };
+    const cards = Object.keys(shadows).map((shadow) => `<div class="card" style="box-shadow: ${shadow}"></div>`);
+    const html = `
+      <!doctype html>
+      <style>
+        body { margin: 0; }
+        .slide { width: 960px; height: 540px; }
+        .card { width: 300px; height: 40px; background: #fafafa; }
+      </style>
+      <div class="slide">${cards.join('')}</div>
+    `;
+    const zip = await JSZip.loadAsync(await exportHtmlToPptx(html, { selector: '.slide' }));
+    const xml = await zip.file('ppt/slides/slide1.xml').async('string');
+    const px = (emu) => Math.round((emu / 9525) * 100) / 100;
+    const exported = xml
+      .split('<p:sp>')
+      .filter((shape) => shape.includes('FAFAFA'))
+      .map((shape) => {
+        const shadow = shape.match(/<a:outerShdw .*?blurRad="(\d+)" dist="(\d+)" dir="(\d+)">.*?val="(\w+)"/);
+        if (!shadow) return 'none';
+        const [, blur, distance, angle, color] = shadow;
+        return `blur ${px(blur)}, distance ${px(distance)}, angle ${angle / 60000}, ${color}`;
+      });
+
+    expect(exported).toEqual(Object.values(shadows));
+  }, 40000);
 });
 
 describe('ensureBrowser', () => {
