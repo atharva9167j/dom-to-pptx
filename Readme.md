@@ -99,6 +99,12 @@ Most HTML-to-PPTX libraries fail when faced with modern web design. They break o
 npm install dom-to-pptx
 ```
 
+Browser users do not install Puppeteer. The browser bundle is selected through
+the package's `browser` export condition (and explicitly as `dom-to-pptx/browser`),
+while the Node exporter keeps Puppeteer as an optional peer dependency. To use
+the standalone Node exporter, install `dom-to-pptx-exporter`; it includes the
+Puppeteer runtime dependencies.
+
 ## 🖥️ Command Line Interface (CLI) & Agent Skills (New!)
 
 `dom-to-pptx` ships with a CLI suite to run headless PPTX exports or configure AI coding assistants.

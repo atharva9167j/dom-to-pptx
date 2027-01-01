@@ -128,7 +128,20 @@ export async function ensureBrowser(puppeteer) {
   console.log('No compatible browser found. Installing headless Chrome (one-time ~150 MB)...');
   console.log('This only happens once. Subsequent runs will reuse the cached binary.\n');
 
-  const { install, Browser, resolveBuildId, detectBrowserPlatform } = await import('@puppeteer/browsers');
+  let browserTools;
+  try {
+    browserTools = await import('@puppeteer/browsers');
+  } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'MODULE_NOT_FOUND') {
+      throw new Error(
+        'Automatic browser installation requires "@puppeteer/browsers". ' +
+          'Install it with "pnpm add puppeteer @puppeteer/browsers", or install Chrome/Edge locally.'
+      );
+    }
+    throw err;
+  }
+
+  const { install, Browser, resolveBuildId, detectBrowserPlatform } = browserTools;
 
   const cacheDir = path.join(os.homedir(), '.cache', 'puppeteer');
   const detectedPlatform = detectBrowserPlatform();
@@ -194,7 +207,18 @@ export async function ensureBrowser(puppeteer) {
  * @returns {Promise<Buffer>} - PPTX output buffer.
  */
 export async function exportHtmlToPptx(htmlSource, options = {}) {
-  const puppeteer = await import('puppeteer').then((m) => m.default || m);
+  let puppeteer;
+  try {
+    puppeteer = await import('puppeteer').then((m) => m.default || m);
+  } catch (err) {
+    if (err?.code === 'ERR_MODULE_NOT_FOUND' || err?.code === 'MODULE_NOT_FOUND') {
+      throw new Error(
+        'The Node exporter requires optional peer dependencies "puppeteer" and "@puppeteer/browsers". ' +
+          'Install them with "pnpm add puppeteer @puppeteer/browsers", or use the "dom-to-pptx-exporter" package.'
+      );
+    }
+    throw err;
+  }
 
   // Resolve browser — self-managing, no external setup required
   const { executablePath, product } = await ensureBrowser(puppeteer);

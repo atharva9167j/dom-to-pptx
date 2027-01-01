@@ -10,6 +10,16 @@ This document summarizes the best practices and considerations for exporting HTM
 npm install dom-to-pptx
 ```
 
+Browser consumers do not need Puppeteer. Import the normal browser entry point
+with your bundler, or use the explicit browser bundle subpath:
+
+```js
+import { exportToPptx } from 'dom-to-pptx';
+```
+
+The Node exporter is separate. Install `dom-to-pptx-exporter` when you need the
+headless CLI; it includes Puppeteer and `@puppeteer/browsers` automatically.
+
 ### Basic Usage
 
 ```javascript
@@ -57,7 +67,17 @@ npx dom-to-pptx export slides.html [options]
 
 ### 2. Standalone Headless Exporter CLI (`dom-to-pptx-exporter`)
 
-`dom-to-pptx-exporter` is the standalone command to headlessly render local HTML files or remote URLs into PowerPoint presentations. It uses Puppeteer to spin up a headless browser, injects the browser bundle if needed, traverses the DOM, and outputs the final `.pptx` file.
+`dom-to-pptx-exporter` is the standalone command to headlessly render local HTML files or remote URLs into PowerPoint presentations. It declares Puppeteer and `@puppeteer/browsers` as its own dependencies, uses Puppeteer to spin up a headless browser, injects the browser bundle if needed, traverses the DOM, and outputs the final `.pptx` file.
+
+If you call the Node API from `dom-to-pptx/node` directly, install the optional
+runtime dependencies explicitly:
+
+```bash
+npm install puppeteer @puppeteer/browsers
+```
+
+If they are missing, the exporter reports the packages and install command
+instead of failing with an unexplained module-resolution error.
 
 ```bash
 # Specific CLI usage:
