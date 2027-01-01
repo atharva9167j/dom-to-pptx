@@ -2,6 +2,17 @@
 
 Headless CLI tool to convert HTML/CSS/URLs to PPTX presentation files using Puppeteer and `dom-to-pptx`.
 
+This package owns the Node-only browser runtime dependencies, so installing
+`dom-to-pptx` for browser use does not install Puppeteer or download Chrome.
+Install this package when you need headless Node/CLI exports:
+
+```bash
+npm install dom-to-pptx-exporter
+```
+
+For direct use of `dom-to-pptx/node`, install the optional runtime dependencies
+yourself with `npm install puppeteer @puppeteer/browsers`.
+
 ## Usage
 
 You can run the dedicated binary or the unified router command:
