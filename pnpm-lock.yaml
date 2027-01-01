@@ -1,7 +1,7 @@
 lockfileVersion: '9.0'
 
 settings:
-  autoInstallPeers: false
+  autoInstallPeers: true
   excludeLinksFromLockfile: false
 
 importers:
@@ -28,6 +28,9 @@ importers:
       pptxgenjs:
         specifier: ^4.0.1
         version: 4.0.1
+      puppeteer:
+        specifier: ^25.1.0
+        version: 25.1.0
     peerDependencies:
       '@puppeteer/browsers':
         specifier: ^3.0.4
