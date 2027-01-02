@@ -1762,19 +1762,40 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
       bl: parseFloat(style.borderBottomLeftRadius) || 0,
     };
 
+    // Visible part of an image that a rounded wrapper clips, in px relative to the image
+    let roundedCrop = null;
+
     const hasAnyRadius = radii.tl > 0 || radii.tr > 0 || radii.br > 0 || radii.bl > 0;
     if (!hasAnyRadius) {
       const parent = node.parentElement;
       const parentStyle = window.getComputedStyle(parent);
       if (parentStyle.overflow !== 'visible') {
-        const pRadii = {
-          tl: parseFloat(parentStyle.borderTopLeftRadius) || 0,
-          tr: parseFloat(parentStyle.borderTopRightRadius) || 0,
-          br: parseFloat(parentStyle.borderBottomRightRadius) || 0,
-          bl: parseFloat(parentStyle.borderBottomLeftRadius) || 0,
-        };
         const pRect = parent.getBoundingClientRect();
+        const toPx = (radius) => {
+          const value = parseFloat(radius) || 0;
+          return String(radius).includes('%') ? (value / 100) * Math.min(pRect.width, pRect.height) : value;
+        };
+        const pRadii = {
+          tl: toPx(parentStyle.borderTopLeftRadius),
+          tr: toPx(parentStyle.borderTopRightRadius),
+          br: toPx(parentStyle.borderBottomRightRadius),
+          bl: toPx(parentStyle.borderBottomLeftRadius),
+        };
         if (Math.abs(pRect.width - rect.width) < 5 && Math.abs(pRect.height - rect.height) < 5) {
+          radii = pRadii;
+        } else if (
+          rotation === 0 &&
+          !flipH &&
+          !flipV &&
+          Object.values(pRadii).some((radius) => radius > 0) &&
+          rect.left <= pRect.left &&
+          rect.top <= pRect.top &&
+          rect.right >= pRect.right &&
+          rect.bottom >= pRect.bottom
+        ) {
+          // The image is larger than its rounded wrapper (e.g. transform: scale(1.05)).
+          // <a:srcRect> can only crop to a rectangle, so crop and round the bitmap instead.
+          roundedCrop = { x: pRect.left - rect.left, y: pRect.top - rect.top, w: pRect.width, h: pRect.height };
           radii = pRadii;
         }
       }
@@ -1851,6 +1872,14 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
           }
         }
       }
+    }
+
+    if (roundedCrop) {
+      sizingCrop = null;
+      imgX = x + roundedCrop.x * PX_TO_INCH * config.scale;
+      imgY = y + roundedCrop.y * PX_TO_INCH * config.scale;
+      imgW = roundedCrop.w * PX_TO_INCH * config.scale;
+      imgH = roundedCrop.h * PX_TO_INCH * config.scale;
     }
 
     const imgFilter = style.filter || 'none';
@@ -1932,7 +1961,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
         objectFit,
         objectPosition,
         1,
-        imgFilter
+        imgFilter,
+        roundedCrop
       );
       if (processed) item.options.data = processed;
       else item.skip = true;
@@ -2112,6 +2142,13 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
       }
 
       const padding = getPadding(style, config.scale);
+      if (hasCompositeBorder) {
+        // One-sided borders are drawn inside the box, so the text has to clear them too
+        const { top, right, bottom, left } = borderInfo.sides;
+        [top, right, bottom, left].forEach((side, i) => {
+          padding[i] += side.width * PX_TO_INCH * config.scale;
+        });
+      }
       // getPadding returns [top, right, bottom, left]; createShapeMargin
       // normalizes it to PptxGenJS's [lIns, rIns, bIns, tIns] point array
       const margin = createShapeMargin(
@@ -2359,7 +2396,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
       if (borderSvgData) {
         items.push({
           type: 'image',
-          zIndex: parentSortKey.concat([-500000]),
+          // A text box carries its own fill at [0, -1], so its border has to go above that
+          zIndex: parentSortKey.concat(textPayload ? [0, -0.5] : [-500000]),
           domOrder,
           options: {
             data: borderSvgData,

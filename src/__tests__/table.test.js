@@ -58,6 +58,39 @@ describe('extractTableData', () => {
     document.body.removeChild(table);
   });
 
+  it('fills transparent cells with the color of their row or row group', () => {
+    const table = document.createElement('table');
+    table.style.backgroundColor = '#abcdef';
+    table.innerHTML = `
+      <thead style="background-color: #065f46"><tr><th>From thead</th></tr></thead>
+      <tbody>
+        <tr style="background-color: #fecaca"><td>From row</td><td style="background-color: #fde68a">Own color</td></tr>
+        <tr><td>No color</td></tr>
+      </tbody>
+      <tfoot style="background-color: #065f46"><tr style="background-color: #111827"><td>Row wins</td></tr></tfoot>
+    `;
+    document.body.appendChild(table);
+
+    const fills = extractTableData(table, 1).rows.map((row) => row.map((cell) => cell.options.fill?.color ?? null));
+    // The table's own color is a shape behind the table, so it must not be repeated in the cells
+    expect(fills).toEqual([['065F46'], ['FECACA', 'FDE68A'], [null], ['111827']]);
+
+    document.body.removeChild(table);
+  });
+
+  it('mixes a translucent row color with what is behind the row only once', () => {
+    const table = document.createElement('table');
+    table.innerHTML = '<tr style="background-color: rgba(0, 0, 0, 0.5)"><td>Cell</td></tr>';
+    const wrapper = document.createElement('div');
+    wrapper.style.backgroundColor = '#ffffff';
+    wrapper.appendChild(table);
+    document.body.appendChild(wrapper);
+
+    expect(extractTableData(table, 1).rows[0][0].options.fill.color).toBe('808080');
+
+    document.body.removeChild(wrapper);
+  });
+
   it('maps writing-mode to textDirection in table cells', () => {
     const table = document.createElement('table');
     table.innerHTML = `

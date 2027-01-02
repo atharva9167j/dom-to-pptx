@@ -84,7 +84,15 @@ export function extractTableData(node, scale) {
         const fallback = getGradientFallbackColor(style.backgroundImage, style);
         if (fallback) bg = parseColor(fallback, style);
       }
-      bg = flattenColor(bg, cell);
+      // A transparent cell shows the color of its row, or else of its <thead>/<tbody>/<tfoot>.
+      // The table's own background is exported as a separate shape behind the table.
+      let bgSource = cell;
+      while ((!bg.hex || bg.opacity === 0) && bgSource.parentElement && bgSource.parentElement !== node) {
+        bgSource = bgSource.parentElement;
+        const sourceStyle = window.getComputedStyle(bgSource);
+        bg = parseColor(sourceStyle.backgroundColor, sourceStyle);
+      }
+      bg = flattenColor(bg, bgSource);
       const fill = bg.hex && bg.opacity > 0 ? { color: bg.hex } : null;
 
       // C. Alignment
@@ -326,7 +334,6 @@ export function getBorderInfo(style, scale) {
  * Generates an SVG image for composite borders that respects border-radius.
  */
 export function generateCompositeBorderSVG(w, h, radius, sides) {
-  radius = radius / 2; // Adjust for SVG rendering
   const clipId = 'clip_' + Math.random().toString(36).substr(2, 9);
   let borderRects = '';
 
