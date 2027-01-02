@@ -2142,6 +2142,13 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
         zIndex: parentSortKey.concat([-Infinity]),
         domOrder,
         options: {
+      if (hasCompositeBorder) {
+        // One-sided borders are drawn inside the box, so the text has to clear them too
+        const { top, right, bottom, left } = borderInfo.sides;
+        [top, right, bottom, left].forEach((side, i) => {
+          padding[i] += side.width * PX_TO_INCH * config.scale;
+        });
+      }
           x,
           y,
           w,
@@ -2359,7 +2366,8 @@ function prepareRenderItem(node, config, domOrder, pptx, effectiveZIndex, comput
       if (borderSvgData) {
         items.push({
           type: 'image',
-          zIndex: parentSortKey.concat([-500000]),
+          // A text box carries its own fill at [0, -1], so its border has to go above that
+          zIndex: parentSortKey.concat(textPayload ? [0, -0.5] : [-500000]),
           domOrder,
           options: {
             data: borderSvgData,

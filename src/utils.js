@@ -334,7 +334,6 @@ export function getBorderInfo(style, scale) {
  * Generates an SVG image for composite borders that respects border-radius.
  */
 export function generateCompositeBorderSVG(w, h, radius, sides) {
-  radius = radius / 2; // Adjust for SVG rendering
   const clipId = 'clip_' + Math.random().toString(36).substr(2, 9);
   let borderRects = '';
 
